@@ -1,0 +1,304 @@
+-- ⚙️ Modern TriggerBot v5 (Enhanced with Hitbox Expansion)
+-- Präziser Nahkampf-AutoTrigger mit Hitbox-System & stylischem UI
+
+-- === Services ===
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local localPlayer = Players.LocalPlayer
+
+-- === Einstellungen ===
+local RANGE = 15 -- Range
+local CHECK_INTERVAL = 0.001 -- Minimal Delay!
+local SWING_TIME = 0.01
+local AUTO_EQUIP = true
+local FOV_ANGLE = 60
+local RAYCAST_CONFIRM = true
+local botEnabled = false
+local SPEED_BOOST = 1.15 -- 15% schneller!
+
+-- Hitbox Einstellungen
+local HITBOX_SIZE = Vector3.new(12, 12, 12)
+local SHOW_HITBOX = false
+local HitboxParts = {}
+
+-- === Utility ===
+local function getCharacter(p)
+	return p and p.Character
+end
+
+local function isAliveCharacter(char)
+	if not char then return false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	return hum and hum.Health > 0
+end
+
+local function getHRP(char)
+	return char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso"))
+end
+
+local function findMeleeTool(container)
+	if not container then return nil end
+	for _, t in pairs(container:GetChildren()) do
+		if t:IsA("Tool") then
+			local n = t.Name:lower()
+			-- NUR BAT
+			if n:find("bat") then
+				return t
+			end
+		end
+	end
+end
+
+local function isInFront(myHRP, targetHRP)
+	local lookDir = myHRP.CFrame.LookVector
+	local dirToTarget = (targetHRP.Position - myHRP.Position).Unit
+	local dot = lookDir:Dot(dirToTarget)
+	local angle = math.deg(math.acos(dot))
+	return angle <= FOV_ANGLE
+end
+
+local function hasClearView(myHRP, targetHRP)
+	if not RAYCAST_CONFIRM then return true end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Blacklist
+	params.FilterDescendantsInstances = {myHRP.Parent}
+	local result = Workspace:Raycast(myHRP.Position, (targetHRP.Position - myHRP.Position), params)
+	return not result or result.Instance:IsDescendantOf(targetHRP.Parent)
+end
+
+-- === HITBOX EXPANSION SYSTEM ===
+local function createExpandedHitbox(character)
+	if not character then return end
+	
+	local hrp = getHRP(character)
+	if not hrp then return end
+	
+	-- Entferne alte Hitbox
+	if HitboxParts[character] then
+		pcall(function() HitboxParts[character]:Destroy() end)
+	end
+	
+	-- Erstelle erweiterte Hitbox
+	local hitbox = Instance.new("Part")
+	hitbox.Name = "ExpandedHitbox"
+	hitbox.Size = HITBOX_SIZE
+	hitbox.CFrame = hrp.CFrame
+	hitbox.Anchored = false
+	hitbox.CanCollide = false
+	hitbox.Massless = true
+	hitbox.Transparency = SHOW_HITBOX and 0.7 or 1
+	hitbox.Material = Enum.Material.ForceField
+	hitbox.Color = Color3.fromRGB(255, 50, 50)
+	
+	-- Weld zur Character
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = hrp
+	weld.Part1 = hitbox
+	weld.Parent = hitbox
+	
+	hitbox.Parent = character
+	HitboxParts[character] = hitbox
+end
+
+local function setupHitboxForPlayer(player)
+	local function onCharacterAdded(character)
+		wait(0.3)
+		if player ~= localPlayer then
+			createExpandedHitbox(character)
+		end
+	end
+	
+	if player.Character then
+		onCharacterAdded(player.Character)
+	end
+	
+	player.CharacterAdded:Connect(onCharacterAdded)
+end
+
+-- Initialisiere Hitboxen für alle Spieler
+for _, player in pairs(Players:GetPlayers()) do
+	if player ~= localPlayer then
+		setupHitboxForPlayer(player)
+	end
+end
+
+Players.PlayerAdded:Connect(function(player)
+	setupHitboxForPlayer(player)
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	if player.Character and HitboxParts[player.Character] then
+		pcall(function() HitboxParts[player.Character]:Destroy() end)
+		HitboxParts[player.Character] = nil
+	end
+end)
+
+-- Hitbox Update Loop
+task.spawn(function()
+	while true do
+		wait(0.5)
+		for _, player in pairs(Players:GetPlayers()) do
+			if player ~= localPlayer and player.Character then
+				if not HitboxParts[player.Character] or not HitboxParts[player.Character].Parent then
+					createExpandedHitbox(player.Character)
+				end
+			end
+		end
+	end
+end)
+
+-- === UI ===
+local playerGui = localPlayer:WaitForChild("PlayerGui")
+local gui = Instance.new("ScreenGui")
+gui.Name = "TriggerBotModernUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = playerGui
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 220, 0, 120)
+frame.Position = UDim2.new(1, -240, 0, 20)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+frame.BackgroundTransparency = 0.15
+frame.BorderSizePixel = 0
+frame.Parent = gui
+frame.Active = true
+frame.Draggable = true
+
+-- Rundung + Glow
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 16)
+corner.Parent = frame
+
+local glow = Instance.new("UIStroke")
+glow.Thickness = 2
+glow.Color = Color3.fromRGB(60, 60, 255)
+glow.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+glow.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.Text = "⚔️ TriggerBot + Hitbox"
+title.Size = UDim2.new(1, 0, 0, 30)
+title.BackgroundTransparency = 1
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 18
+title.Parent = frame
+
+local toggleButton = Instance.new("TextButton")
+toggleButton.Size = UDim2.new(0.9, 0, 0, 38)
+toggleButton.Position = UDim2.new(0.05, 0, 0, 35)
+toggleButton.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+toggleButton.Text = "OFF"
+toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleButton.Font = Enum.Font.GothamBold
+toggleButton.TextSize = 18
+toggleButton.Parent = frame
+
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0, 12)
+btnCorner.Parent = toggleButton
+
+local btnStroke = Instance.new("UIStroke")
+btnStroke.Thickness = 1.5
+btnStroke.Color = Color3.fromRGB(80, 80, 80)
+btnStroke.Parent = toggleButton
+
+-- Info Label
+local infoLabel = Instance.new("TextLabel")
+infoLabel.Size = UDim2.new(0.9, 0, 0, 40)
+infoLabel.Position = UDim2.new(0.05, 0, 0, 78)
+infoLabel.BackgroundTransparency = 1
+infoLabel.Text = "Range: 30 | Hitbox: 19x19\nDelay: 0.001s | Nur BAT"
+infoLabel.TextColor3 = Color3.fromRGB(180, 180, 200)
+infoLabel.Font = Enum.Font.Gotham
+infoLabel.TextSize = 12
+infoLabel.TextYAlignment = Enum.TextYAlignment.Top
+infoLabel.Parent = frame
+
+-- Toggle Funktion
+toggleButton.MouseButton1Click:Connect(function()
+	botEnabled = not botEnabled
+	if botEnabled then
+		TweenService:Create(toggleButton, TweenInfo.new(0.25, Enum.EasingStyle.Sine), {
+			BackgroundColor3 = Color3.fromRGB(50, 220, 100)
+		}):Play()
+		toggleButton.Text = "ON"
+		glow.Color = Color3.fromRGB(50, 220, 100)
+		infoLabel.TextColor3 = Color3.fromRGB(50, 255, 100)
+	else
+		TweenService:Create(toggleButton, TweenInfo.new(0.25, Enum.EasingStyle.Sine), {
+			BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+		}):Play()
+		toggleButton.Text = "OFF"
+		glow.Color = Color3.fromRGB(60, 60, 255)
+		infoLabel.TextColor3 = Color3.fromRGB(180, 180, 200)
+	end
+end)
+
+-- === HAUPTLOGIK (Ultra Fast!) ===
+task.spawn(function()
+	while task.wait(CHECK_INTERVAL) do
+		if not botEnabled then continue end
+		local meChar = getCharacter(localPlayer)
+		local hum = meChar and meChar:FindFirstChildOfClass("Humanoid")
+		local myHRP = getHRP(meChar)
+		if not (meChar and hum and myHRP) then continue end
+
+		local tool = meChar:FindFirstChildOfClass("Tool")
+		if not tool and AUTO_EQUIP then
+			local backpack = localPlayer:FindFirstChildOfClass("Backpack")
+			if backpack then
+				local candidate = findMeleeTool(backpack)
+				if candidate then
+					pcall(function() hum:EquipTool(candidate) end)
+					tool = candidate
+				end
+			end
+		end
+
+		local target, nearestDist
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= localPlayer then
+				local char = getCharacter(p)
+				local hrp = getHRP(char)
+				if isAliveCharacter(char) and hrp then
+					-- Nutze erweiterte Hitbox wenn vorhanden
+					local targetPart = HitboxParts[char] or hrp
+					local dist = (targetPart.Position - myHRP.Position).Magnitude
+					
+					if dist <= RANGE and isInFront(myHRP, hrp) and hasClearView(myHRP, hrp) then
+						if not nearestDist or dist < nearestDist then
+							target = p
+							nearestDist = dist
+						end
+					end
+				end
+			end
+		end
+
+		if target and tool then
+			pcall(function()
+				tool:Activate()
+				task.wait(SWING_TIME)
+				tool:Deactivate()
+			end)
+		end
+	end
+end)
+
+print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+print("✅ TriggerBot + Hitbox geladen!")
+print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+print("⚙️  Features:")
+print("   • Auto-Trigger: ⚔️ Aktiviert")
+print("   • Hitbox: 19x19x19")
+print("   • Range: 30 Studs")
+print("   • Delay: 0.001s (Ultra Fast!)")
+print("   • FOV: 60°")
+print("   • Waffe: NUR BAT")
+print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
+print("🎮 Klick ON/OFF zum Steuern!")
+print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
